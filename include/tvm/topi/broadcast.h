@@ -64,7 +64,8 @@ inline tvm::te::Tensor broadcast_to(const tvm::te::Tensor& t,
     }
   }
   auto l = [&](tvm::ffi::Array<tvm::PrimVar> ovars) {
-    return t(detail::InputIndexFromBroadcast(ovars, t, bh.vars2, bh.all_vars));
+    return t(
+        detail::InputIndexFromBroadcast(ovars, t, bh.vars2, bh.all_vars, bh.common_shape));
   };
   return tvm::te::compute(oshape, l, name, tag);
 }
