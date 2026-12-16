@@ -113,24 +113,35 @@ inline BroadcastHelper BroadcastShape(const tvm::ffi::Array<tvm::PrimExpr>& shap
 
 inline tvm::ffi::Array<tvm::PrimExpr> InputIndexFromBroadcast(
     const tvm::ffi::Array<tvm::PrimVar>& ovars, const tvm::te::Tensor& T,
-    const std::deque<tvm::PrimVar>& my_vars, const std::deque<tvm::PrimVar>& all_vars) {
+    const std::deque<tvm::PrimVar>& my_vars, const std::deque<tvm::PrimVar>& all_vars,
+    const std::deque<tvm::PrimExpr>& common_shape) {
   tvm::ffi::Array<tvm::PrimExpr> ivars;
   TVM_FFI_ICHECK_EQ(ovars.size(), all_vars.size());
+  TVM_FFI_ICHECK_EQ(ovars.size(), common_shape.size());
   // N^2, could use a map but NBD.
   size_t expected_dims = T->shape.size();
   for (size_t i = 0; i < ovars.size(); ++i) {
     bool found = false;
     for (size_t j = 0; j < my_vars.size(); ++j) {
       if (all_vars[i].same_as(my_vars[j])) {
-        ivars.push_back(ovars[i]);
         found = true;
         break;
       }
     }
-    // Only inject 0 here if we have not yet reached the dimension of I
-    // (i.e. this must be a 1)
-    if (!found && (ovars.size() - i) <= expected_dims) {
-      ivars.push_back(tvm::IntImm(ovars[i].ty(), 0));
+    if ((ovars.size() - i) <= expected_dims) {
+      auto zero = tvm::IntImm(ovars[i].ty(), 0);
+      if (!found) {
+        // This dimension is statically known to be 1.
+        ivars.push_back(zero);
+      } else {
+        size_t input_dim = expected_dims - (ovars.size() - i);
+        if (topi::detail::EqualCheck(T->shape[input_dim], common_shape[i])) {
+          ivars.push_back(ovars[i]);
+        } else {
+          auto one = tvm::IntImm(T->shape[input_dim].ty(), 1);
+          ivars.push_back(tvm::if_then_else(T->shape[input_dim] == one, zero, ovars[i]));
+        }
+      }
     }
   }
   TVM_FFI_ICHECK(expected_dims == ivars.size());
@@ -143,8 +154,8 @@ inline tvm::te::Tensor WithBroadcast(FBinaryExpr op, const tvm::te::Tensor& A,
                                      const std::string& tag = "") {
   auto bh = BroadcastShape(A->shape, B->shape);
   auto l = [&](tvm::ffi::Array<tvm::PrimVar> ovars) {
-    return op(A(InputIndexFromBroadcast(ovars, A, bh.vars1, bh.all_vars)),
-              B(InputIndexFromBroadcast(ovars, B, bh.vars2, bh.all_vars)));
+    return op(A(InputIndexFromBroadcast(ovars, A, bh.vars1, bh.all_vars, bh.common_shape)),
+              B(InputIndexFromBroadcast(ovars, B, bh.vars2, bh.all_vars, bh.common_shape)));
   };
   return tvm::te::compute(
       tvm::ffi::Array<tvm::PrimExpr>(bh.common_shape.begin(), bh.common_shape.end()), l, name, tag);
