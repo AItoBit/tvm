@@ -1351,9 +1351,12 @@ inline Tensor where(const Tensor& condition, const Tensor& x, const Tensor& y,
   auto y_bh = detail::BroadcastShape(y->shape, oshape);
 
   auto select = [&](tvm::ffi::Array<tvm::PrimVar> ovars) {
-    auto c = condition(InputIndexFromBroadcast(ovars, condition, c_bh.vars1, c_bh.all_vars));
-    auto true_val = x(InputIndexFromBroadcast(ovars, x, x_bh.vars1, x_bh.all_vars));
-    auto false_val = y(InputIndexFromBroadcast(ovars, y, y_bh.vars1, y_bh.all_vars));
+    auto c = condition(InputIndexFromBroadcast(ovars, condition, c_bh.vars1, c_bh.all_vars,
+                                               c_bh.common_shape));
+    auto true_val =
+        x(InputIndexFromBroadcast(ovars, x, x_bh.vars1, x_bh.all_vars, x_bh.common_shape));
+    auto false_val =
+        y(InputIndexFromBroadcast(ovars, y, y_bh.vars1, y_bh.all_vars, y_bh.common_shape));
     return tvm::prim::Select(c != 0, true_val, false_val);
   };
 
