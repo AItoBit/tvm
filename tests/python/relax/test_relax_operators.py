@@ -61,6 +61,20 @@ def run_cpu(mod, func_name, *args):
     return vm[func_name](*args)
 
 
+@I.ir_module
+class BroadcastToSymbolicInput:
+    @R.function
+    def main(x: R.Tensor((2, n), "float32")) -> R.Tensor((2, 4), "float32"):
+        return R.broadcast_to(x, R.shape([2, 4]))
+
+
+@pytest.mark.parametrize("axis_len", [1, 4])
+def test_broadcast_to_symbolic_input(axis_len):
+    input_array = np.arange(2 * axis_len, dtype="float32").reshape(2, axis_len)
+    actual = run_cpu(BroadcastToSymbolicInput, "main", tvm_tirx.runtime.tensor(input_array)).numpy()
+    np.testing.assert_array_equal(actual, np.broadcast_to(input_array, (2, 4)))
+
+
 def test_unique():
     # TODO(prakalp): also add test for compiling and running on CUDA device.
     data_numpy = np.random.randint(0, 16, (16, 16))
